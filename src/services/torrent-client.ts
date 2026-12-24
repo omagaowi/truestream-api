@@ -48,9 +48,20 @@ function getInfoHash(magnet: string): string | null {
 export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
   const hash = getInfoHash(magnet);
 
+  // Check our map first
   if (hash && activeTorrents.has(hash)) {
     const existing = activeTorrents.get(hash);
     return getTorrentInfo(existing);
+  }
+
+  // Check if WebTorrent already has it (e.g., from a previous add that didn't complete)
+  if (hash) {
+    const existingInClient = client.get(hash);
+    if (existingInClient) {
+      console.log("[Torrent] Found existing torrent in client:", existingInClient.name);
+      activeTorrents.set(hash, existingInClient);
+      return getTorrentInfo(existingInClient);
+    }
   }
 
   return new Promise((resolve, reject) => {
