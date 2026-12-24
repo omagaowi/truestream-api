@@ -16,21 +16,20 @@ const io = new Server(httpServer, {
   },
 });
 
+const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 4000;
+const host = "0.0.0.0";
+
 connectDb((err) => {
   if (!err) {
-    console.log("connected to database");
-
-
-    const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 4000;
-    const host = "0.0.0.0";
-
-    allSockets(io);
-    httpServer.listen(port, host, () => {
-      console.log(`Server running on ${host}:${port}`);
-    });
+    console.log("Connected to database");
   } else {
-    console.log("errr", err);
+    console.warn("MongoDB not available (streaming features will still work):", err.message);
   }
+});
+
+allSockets(io);
+httpServer.listen(port, host, () => {
+  console.log(`Server running on ${host}:${port}`);
 });
 
 export { io };
