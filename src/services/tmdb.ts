@@ -4,7 +4,11 @@ import {
   MovieDetails,
   TVDetails,
   SeasonDetails,
+  PopularResult,
+  CastResult,
 } from "../types/streaming";
+
+const CAST_PAGE_SIZE = 20;
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY || "";
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
@@ -27,12 +31,15 @@ class TMDBService {
 
   async search(
     query: string,
-    type: "movie" | "tv" | "multi" = "multi"
-  ): Promise<SearchResult[]> {
-    const data = await this.request<any>(`/search/${type}`, { query });
+    type: "movie" | "tv" | "multi" = "multi",
+    page: number = 1
+  ): Promise<PopularResult> {
+    const data = await this.request<any>(`/search/${type}`, {
+      query,
+      page: page.toString(),
+    });
 
-    return data.results
-      .slice(0, 20)
+    const results = data.results
       .filter((item: any) => item.media_type !== "person")
       .map((item: any) => ({
         id: item.id,
@@ -43,14 +50,41 @@ class TMDBService {
         poster: item.poster_path
           ? `${TMDB_IMAGE_BASE}${item.poster_path}`
           : null,
+        backdrop: item.backdrop_path
+          ? `${TMDB_IMAGE_BASE}${item.backdrop_path}`
+          : null,
         rating: item.vote_average || 0,
       }));
+
+    return {
+      page: data.page,
+      total_pages: data.total_pages,
+      total_results: data.total_results,
+      results,
+    };
   }
 
   async getMovie(id: number): Promise<MovieDetails> {
-    const data = await this.request<any>(`/movie/${id}`);
+    const data = await this.request<any>(`/movie/${id}`, {
+      append_to_response: "videos",
+    });
+
+    const trailers = (data.videos?.results || [])
+      .filter(
+        (v: any) =>
+          v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser")
+      )
+      .sort(
+        (a: any, b: any) =>
+          Number(b.type === "Trailer") - Number(a.type === "Trailer") ||
+          Number(b.official) - Number(a.official) ||
+          (b.published_at || "").localeCompare(a.published_at || "")
+      )
+      .map((v: any) => ({ key: v.key, name: v.name, type: v.type }))
+      .slice(0, 5);
 
     return {
+      trailers,
       id: data.id,
       type: "movie",
       title: data.title,
@@ -115,6 +149,53 @@ class TMDBService {
         runtime: ep.runtime,
         still: ep.still_path ? `${TMDB_IMAGE_BASE}${ep.still_path}` : null,
         rating: ep.vote_average,
+      })),
+    };
+  }
+
+  async getMovieCast(id: number, page: number = 1): Promise<CastResult> {
+    const data = await this.request<any>(`/movie/${id}/credits`);
+    const cast = data.cast || [];
+    const start = (page - 1) * CAST_PAGE_SIZE;
+
+    return {
+      page,
+      total_pages: Math.max(1, Math.ceil(cast.length / CAST_PAGE_SIZE)),
+      total_results: cast.length,
+      results: cast.slice(start, start + CAST_PAGE_SIZE).map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        character: c.character || "",
+        profile: c.profile_path ? `${TMDB_IMAGE_BASE}${c.profile_path}` : null,
+      })),
+    };
+  }
+
+  async getPopular(
+    type: "movie" | "tv",
+    page: number = 1
+  ): Promise<PopularResult> {
+    const data = await this.request<any>(`/${type}/popular`, {
+      page: page.toString(),
+    });
+
+    return {
+      page: data.page,
+      total_pages: data.total_pages,
+      total_results: data.total_results,
+      results: data.results.map((item: any) => ({
+        id: item.id,
+        type,
+        title: item.title || item.name,
+        year: (item.release_date || item.first_air_date || "").slice(0, 4),
+        overview: (item.overview || "").slice(0, 200),
+        poster: item.poster_path
+          ? `${TMDB_IMAGE_BASE}${item.poster_path}`
+          : null,
+        backdrop: item.backdrop_path
+          ? `${TMDB_IMAGE_BASE}${item.backdrop_path}`
+          : null,
+        rating: item.vote_average || 0,
       })),
     };
   }

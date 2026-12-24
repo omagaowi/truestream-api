@@ -6,6 +6,8 @@ import {
   getSeasonController,
   getMovieTorrentsController,
   getTVTorrentsController,
+  getPopularController,
+  getMovieCastController,
 } from "../../controllers/streaming/streaming-cts";
 import {
   addTorrentController,
@@ -21,10 +23,22 @@ const streamingRouter = express.Router();
 // Search TMDB
 streamingRouter.get("/search", searchController as express.RequestHandler);
 
+// Popular movies/TV shows (paginated)
+streamingRouter.get(
+  "/popular/:type",
+  getPopularController as express.RequestHandler
+);
+
 // Movie details
 streamingRouter.get(
   "/movie/:id",
   getMovieController as express.RequestHandler
+);
+
+// Movie cast (paginated)
+streamingRouter.get(
+  "/movie/:id/cast",
+  getMovieCastController as express.RequestHandler
 );
 
 // TV details

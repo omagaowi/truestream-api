@@ -8,6 +8,12 @@ export interface SearchResult {
   rating: number;
 }
 
+export interface Trailer {
+  key: string;
+  name: string;
+  type: string;
+}
+
 export interface MovieDetails {
   id: number;
   type: "movie";
@@ -20,6 +26,21 @@ export interface MovieDetails {
   runtime: number;
   genres: string[];
   imdb_id: string | null;
+  trailers: Trailer[];
+}
+
+export interface CastMember {
+  id: number;
+  name: string;
+  character: string;
+  profile: string | null;
+}
+
+export interface CastResult {
+  page: number;
+  total_pages: number;
+  total_results: number;
+  results: CastMember[];
 }
 
 export interface Season {
@@ -79,4 +100,22 @@ export interface TorrentSearchOptions {
   type?: "movie" | "tv";
   season?: number;
   episode?: number;
+}
+
+export interface PopularItem {
+  id: number;
+  type: "movie" | "tv";
+  title: string;
+  year: string;
+  overview: string;
+  poster: string | null;
+  backdrop: string | null;
+  rating: number;
+}
+
+export interface PopularResult {
+  page: number;
+  total_pages: number;
+  total_results: number;
+  results: PopularItem[];
 }

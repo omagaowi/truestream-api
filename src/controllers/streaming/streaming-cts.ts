@@ -6,20 +6,25 @@ import { searchTorrents } from "../../services/torrent-search";
 export const searchController = async (req: Request, res: Response) => {
   const query = req.query.q as string;
   const type = req.query.type as "movie" | "tv" | "multi" | undefined;
+  const page = parseInt(req.query.page as string, 10) || 1;
 
   if (!query) {
     return res.status(400).json({ error: "Query parameter 'q' is required" });
   }
 
+  if (page < 1 || page > 500) {
+    return res.status(400).json({ error: "Page must be between 1 and 500" });
+  }
+
   const { data, error } = await tryCatch(
-    tmdbService.search(query, type || "multi")
+    tmdbService.search(query, type || "multi", page)
   );
 
   if (error) {
     return res.status(500).json({ error: error.message });
   }
 
-  return res.json({ results: data });
+  return res.json(data);
 };
 
 export const getMovieController = async (req: Request, res: Response) => {
@@ -30,6 +35,27 @@ export const getMovieController = async (req: Request, res: Response) => {
   }
 
   const { data, error } = await tryCatch(tmdbService.getMovie(id));
+
+  if (error) {
+    return res.status(500).json({ error: error.message });
+  }
+
+  return res.json(data);
+};
+
+export const getMovieCastController = async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id, 10);
+  const page = parseInt(req.query.page as string, 10) || 1;
+
+  if (isNaN(id)) {
+    return res.status(400).json({ error: "Invalid movie ID" });
+  }
+
+  if (page < 1) {
+    return res.status(400).json({ error: "Page must be 1 or greater" });
+  }
+
+  const { data, error } = await tryCatch(tmdbService.getMovieCast(id, page));
 
   if (error) {
     return res.status(500).json({ error: error.message });
@@ -160,4 +186,27 @@ export const getTVTorrentsController = async (req: Request, res: Response) => {
     episode,
     torrents,
   });
+};
+
+export const getPopularController = async (req: Request, res: Response) => {
+  const type = req.params.type as "movie" | "tv";
+  const page = parseInt(req.query.page as string, 10) || 1;
+
+  if (type !== "movie" && type !== "tv") {
+    return res
+      .status(400)
+      .json({ error: "Type must be 'movie' or 'tv'" });
+  }
+
+  if (page < 1 || page > 500) {
+    return res.status(400).json({ error: "Page must be between 1 and 500" });
+  }
+
+  const { data, error } = await tryCatch(tmdbService.getPopular(type, page));
+
+  if (error) {
+    return res.status(500).json({ error: error.message });
+  }
+
+  return res.json(data);
 };
