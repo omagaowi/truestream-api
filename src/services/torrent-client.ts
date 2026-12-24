@@ -23,7 +23,12 @@ export interface ActiveTorrent {
   selectedFile: number | null;
 }
 
-const client = new WebTorrent();
+const client = new WebTorrent({
+  maxConns: 20,
+  dht: false,
+  lsd: false,
+  utp: false,
+});
 const activeTorrents = new Map<string, any>();
 
 function formatSize(bytes: number): string {
@@ -57,13 +62,11 @@ export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
 
     const torrent = client.add(magnet, {
       announce: [
-        "udp://tracker.opentrackr.org:1337/announce",
-        "udp://open.stealth.si:80/announce",
-        "udp://tracker.torrent.eu.org:451/announce",
-        "udp://exodus.desync.com:6969",
         "wss://tracker.openwebtorrent.com",
         "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev",
       ],
+      maxWebConns: 10,
     });
 
     torrent.on("ready", () => {
