@@ -1,0 +1,89 @@
+import express from "express";
+import {
+  searchController,
+  getMovieController,
+  getTVController,
+  getSeasonController,
+  getMovieTorrentsController,
+  getTVTorrentsController,
+} from "../../controllers/streaming/streaming-cts";
+import {
+  addTorrentController,
+  getTorrentStatusController,
+  selectFileController,
+  streamFileController,
+  removeTorrentController,
+  getStatsController,
+} from "../../controllers/streaming/stream-cts";
+
+const streamingRouter = express.Router();
+
+// Search TMDB
+streamingRouter.get("/search", searchController as express.RequestHandler);
+
+// Movie details
+streamingRouter.get(
+  "/movie/:id",
+  getMovieController as express.RequestHandler
+);
+
+// TV details
+streamingRouter.get("/tv/:id", getTVController as express.RequestHandler);
+
+// Season episodes
+streamingRouter.get(
+  "/tv/:id/season/:season",
+  getSeasonController as express.RequestHandler
+);
+
+// Movie torrents
+streamingRouter.get(
+  "/torrents/movie/:id",
+  getMovieTorrentsController as express.RequestHandler
+);
+
+// TV episode torrents
+streamingRouter.get(
+  "/torrents/tv/:id/season/:season/episode/:episode",
+  getTVTorrentsController as express.RequestHandler
+);
+
+// === Torrent Streaming Endpoints ===
+
+// Add torrent and get file list
+streamingRouter.post(
+  "/stream/add",
+  addTorrentController as express.RequestHandler
+);
+
+// Get torrent status
+streamingRouter.get(
+  "/stream/:infoHash",
+  getTorrentStatusController as express.RequestHandler
+);
+
+// Select a file to download
+streamingRouter.post(
+  "/stream/:infoHash/select/:fileIndex",
+  selectFileController as express.RequestHandler
+);
+
+// Stream a file
+streamingRouter.get(
+  "/stream/:infoHash/file/:fileIndex",
+  streamFileController as express.RequestHandler
+);
+
+// Remove torrent
+streamingRouter.delete(
+  "/stream/:infoHash",
+  removeTorrentController as express.RequestHandler
+);
+
+// Get streaming stats
+streamingRouter.get(
+  "/stream-stats",
+  getStatsController as express.RequestHandler
+);
+
+export default streamingRouter;

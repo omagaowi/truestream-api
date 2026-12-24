@@ -1,0 +1,238 @@
+// Server-side torrent client with file selection
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const WebTorrent = require("webtorrent");
+import { Response } from "express";
+
+interface TorrentFile {
+  index: number;
+  name: string;
+  path: string;
+  size: number;
+  sizeFormatted: string;
+}
+
+export interface ActiveTorrent {
+  infoHash: string;
+  name: string;
+  totalSize: number;
+  files: TorrentFile[];
+  progress: number;
+  downloadSpeed: number;
+  uploadSpeed: number;
+  peers: number;
+  selectedFile: number | null;
+}
+
+const client = new WebTorrent();
+const activeTorrents = new Map<string, any>();
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024)
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  if (bytes >= 1024 * 1024)
+    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+  if (bytes >= 1024) return (bytes / 1024).toFixed(2) + " KB";
+  return bytes + " B";
+}
+
+function getInfoHash(magnet: string): string | null {
+  const match = magnet.match(/btih:([a-fA-F0-9]{40})/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
+  const hash = getInfoHash(magnet);
+
+  if (hash && activeTorrents.has(hash)) {
+    const existing = activeTorrents.get(hash);
+    return getTorrentInfo(existing);
+  }
+
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error("Timeout fetching torrent metadata (60s)"));
+    }, 60000);
+
+    console.log("[Torrent] Adding torrent, waiting for metadata...");
+
+    const torrent = client.add(magnet, {
+      announce: [
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969",
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+      ],
+    });
+
+    torrent.on("ready", () => {
+      clearTimeout(timeout);
+      activeTorrents.set(torrent.infoHash.toLowerCase(), torrent);
+
+      torrent.files.forEach((file: any) => file.deselect());
+
+      console.log(
+        `[Torrent] Metadata received: ${torrent.name} (${torrent.files.length} files)`
+      );
+      resolve(getTorrentInfo(torrent));
+    });
+
+    torrent.on("error", (err: Error) => {
+      clearTimeout(timeout);
+      console.error(`[Torrent] Error: ${err.message}`);
+      reject(err);
+    });
+  });
+}
+
+function getTorrentInfo(torrent: any): ActiveTorrent {
+  return {
+    infoHash: torrent.infoHash,
+    name: torrent.name,
+    totalSize: torrent.length,
+    files: torrent.files.map((file: any, index: number) => ({
+      index,
+      name: file.name,
+      path: file.path,
+      size: file.length,
+      sizeFormatted: formatSize(file.length),
+    })),
+    progress: Math.round(torrent.progress * 100),
+    downloadSpeed: Math.round(torrent.downloadSpeed / 1024),
+    uploadSpeed: Math.round(torrent.uploadSpeed / 1024),
+    peers: torrent.numPeers,
+    selectedFile: null,
+  };
+}
+
+export function getTorrentStatus(infoHash: string): ActiveTorrent | null {
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  if (!torrent) return null;
+  return getTorrentInfo(torrent);
+}
+
+export function selectFile(infoHash: string, fileIndex: number): boolean {
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  if (!torrent) return false;
+
+  const file = torrent.files[fileIndex];
+  if (!file) return false;
+
+  torrent.files.forEach((f: any) => f.deselect());
+  file.select();
+
+  console.log(
+    `[Torrent] Selected file: ${file.name} (${formatSize(file.length)})`
+  );
+  return true;
+}
+
+export function streamFile(
+  infoHash: string,
+  fileIndex: number,
+  res: Response,
+  range?: string
+): boolean {
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  if (!torrent) {
+    console.log("[Stream] Torrent not found");
+    return false;
+  }
+
+  const file = torrent.files[fileIndex];
+  if (!file) {
+    console.log("[Stream] File not found");
+    return false;
+  }
+
+  file.select();
+
+  const fileSize = file.length;
+  const mimeType = getMimeType(file.name);
+
+  console.log(`[Stream] Streaming: ${file.name} (${formatSize(fileSize)})`);
+
+  let stream: any;
+
+  if (range) {
+    const parts = range.replace(/bytes=/, "").split("-");
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const chunkSize = end - start + 1;
+
+    res.writeHead(206, {
+      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+      "Accept-Ranges": "bytes",
+      "Content-Length": chunkSize,
+      "Content-Type": mimeType,
+    });
+
+    stream = file.createReadStream({ start, end });
+  } else {
+    res.writeHead(200, {
+      "Content-Length": fileSize,
+      "Content-Type": mimeType,
+      "Accept-Ranges": "bytes",
+    });
+
+    stream = file.createReadStream();
+  }
+
+  stream.on("error", (err: any) => {
+    if (err.code === "PREMATURE_CLOSE") {
+      console.log(`[Stream] Client disconnected: ${file.name}`);
+    } else {
+      console.error(`[Stream] Error: ${err.message}`);
+    }
+  });
+
+  res.on("close", () => {
+    stream.destroy();
+  });
+
+  stream.pipe(res);
+
+  return true;
+}
+
+export function removeTorrent(infoHash: string): boolean {
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  if (torrent) {
+    torrent.destroy();
+    activeTorrents.delete(infoHash.toLowerCase());
+    console.log(`[Torrent] Removed: ${infoHash}`);
+    return true;
+  }
+  return false;
+}
+
+export function getStats() {
+  return {
+    activeTorrents: activeTorrents.size,
+    downloadSpeed: Math.round(client.downloadSpeed / 1024),
+    uploadSpeed: Math.round(client.uploadSpeed / 1024),
+    torrents: Array.from(activeTorrents.values()).map((t: any) => ({
+      infoHash: t.infoHash,
+      name: t.name,
+      progress: Math.round(t.progress * 100),
+      peers: t.numPeers,
+    })),
+  };
+}
+
+function getMimeType(filename: string): string {
+  const ext = filename.split(".").pop()?.toLowerCase();
+  const types: Record<string, string> = {
+    mp4: "video/mp4",
+    mkv: "video/x-matroska",
+    avi: "video/x-msvideo",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    m4v: "video/x-m4v",
+    wmv: "video/x-ms-wmv",
+    srt: "text/plain",
+    vtt: "text/vtt",
+  };
+  return types[ext || ""] || "application/octet-stream";
+}

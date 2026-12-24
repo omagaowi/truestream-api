@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Socket.IO Playground</title>
+    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+      label { display: block; margin-top: 1rem; }
+      input { box-sizing: border-box; width: 100%; padding: 0.5rem; margin: 0.25rem 0 1rem; }
+      button { padding: 0.5rem 1rem; }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f3f3; padding: 1rem; min-height: 12rem; max-height: 30rem; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Socket.IO Playground</h1>
+    <p>Connect with a sign-in JWT to test the reusable socket layer. Tokens are not saved to browser storage.</p>
+    <form id="connectionForm">
+      <label for="serverUrl">Server URL</label>
+      <input id="serverUrl" type="url" value="http://localhost:4000" required />
+      <label for="token">JWT (without the Bearer prefix)</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" required />
+      <button id="connectBtn" type="submit">Connect</button>
+      <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+      <button id="clearBtn" type="button">Clear log</button>
+    </form>
+    <h2>Events</h2>
+    <pre id="events" role="log" aria-live="polite"></pre>
+    <script>
+      const form = document.getElementById("connectionForm");
+      const serverUrl = document.getElementById("serverUrl");
+      const token = document.getElementById("token");
+      const connectBtn = document.getElementById("connectBtn");
+      const disconnectBtn = document.getElementById("disconnectBtn");
+      const events = document.getElementById("events");
+      let socket = null;
+
+      function log(event, data) {
+        events.textContent += `[${new Date().toLocaleTimeString()}] ${event}\n${JSON.stringify(data, null, 2)}\n\n`;
+        events.scrollTop = events.scrollHeight;
+      }
+
+      function setActive(active) {
+        connectBtn.disabled = active;
+        disconnectBtn.disabled = !active;
+        serverUrl.disabled = active;
+        token.disabled = active;
+      }
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (typeof io !== "function") {
+          log("connect_error", "Socket.IO client could not load from the CDN.");
+          return;
+        }
+        const jwt = token.value.trim();
+        if (!jwt) {
+          log("connect_error", "Enter a JWT before connecting.");
+          return;
+        }
+        if (socket) {
+          socket.disconnect();
+          socket.removeAllListeners();
+        }
+        socket = io(serverUrl.value.trim(), {
+          auth: { token: jwt },
+          autoConnect: false,
+          reconnection: false,
+          forceNew: true,
+          timeout: 10000,
+        });
+        socket.on("connect", () => log("connect", { id: socket.id }));
+        socket.on("start", (data) => log("start", data));
+        socket.on("connect_error", (error) => {
+          log("connect_error", error.message);
+          setActive(false);
+        });
+        socket.on("disconnect", (reason) => {
+          log("disconnect", reason);
+          setActive(false);
+        });
+        setActive(true);
+        socket.connect();
+      });
+
+      disconnectBtn.addEventListener("click", () => {
+        socket?.disconnect();
+        setActive(false);
+      });
+      document.getElementById("clearBtn").addEventListener("click", () => {
+        events.textContent = "";
+      });
+    </script>
+  </body>
+</html>
