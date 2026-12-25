@@ -26,7 +26,7 @@ export interface ActiveTorrent {
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 // Render free has 512 MB RAM; unthrottled downloads buffer faster than they hit disk and get the process OOM-killed
-const DOWNLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
+const DOWNLOAD_LIMIT_BYTES = Number(process.env.DOWNLOAD_LIMIT_MBPS ?? 3) * 1024 * 1024;
 const PREBUFFER_BYTES = 20 * 1024 * 1024;
 
 const client = new WebTorrent({
