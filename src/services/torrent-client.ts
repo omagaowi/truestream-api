@@ -2,6 +2,7 @@
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const WebTorrent = require("webtorrent");
 import { Response } from "express";
+import { PUBLIC_TRACKERS } from "./torrent-search";
 
 interface TorrentFile {
   index: number;
@@ -130,6 +131,7 @@ export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
       "wss://tracker.openwebtorrent.com",
       "wss://tracker.btorrent.xyz",
       "wss://tracker.webtorrent.dev",
+      ...PUBLIC_TRACKERS,
     ],
     maxWebConns: 10,
   });

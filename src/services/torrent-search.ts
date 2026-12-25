@@ -1,7 +1,8 @@
 import axios from "axios";
 import { TorrentResult, TorrentSearchOptions } from "../types/streaming";
 
-const TRACKERS = [
+// Added when a torrent starts, not embedded in every magnet, to keep source lists small
+export const PUBLIC_TRACKERS = [
   "udp://tracker.opentrackr.org:1337/announce",
   "udp://open.stealth.si:80/announce",
   "udp://tracker.torrent.eu.org:451/announce",
@@ -10,9 +11,7 @@ const TRACKERS = [
   "udp://tracker.dler.org:6969/announce",
   "udp://exodus.desync.com:6969",
   "udp://open.demonii.com:1337/announce",
-]
-  .map((t) => `&tr=${encodeURIComponent(t)}`)
-  .join("");
+];
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -54,7 +53,7 @@ async function searchTorrentio(
         const size = sizeMatch ? sizeMatch[1] : "Unknown";
 
         const magnet = s.infoHash
-          ? `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(title)}${TRACKERS}`
+          ? `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(title)}`
           : "";
 
         return {
@@ -100,7 +99,7 @@ async function searchYTS(
       const results: TorrentResult[] = [];
       for (const movie of movies) {
         for (const torrent of movie.torrents || []) {
-          const magnet = `magnet:?xt=urn:btih:${torrent.hash}&dn=${encodeURIComponent(movie.title)}${TRACKERS}`;
+          const magnet = `magnet:?xt=urn:btih:${torrent.hash}&dn=${encodeURIComponent(movie.title)}`;
           results.push({
             title: `${movie.title} (${movie.year}) [${torrent.quality}]`,
             magnet,

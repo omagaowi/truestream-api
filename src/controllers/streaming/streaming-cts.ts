@@ -3,6 +3,8 @@ import { tryCatch } from "../../utils/tryCatch";
 import { tmdbService } from "../../services/tmdb";
 import { searchTorrents } from "../../services/torrent-search";
 
+const MAX_SOURCES = 50;
+
 export const searchController = async (req: Request, res: Response) => {
   const query = req.query.q as string;
   const type = req.query.type as "movie" | "tv" | "multi" | undefined;
@@ -137,7 +139,7 @@ export const getMovieTorrentsController = async (
       year: movie.year,
       imdb_id: movie.imdb_id,
     },
-    torrents,
+    torrents: torrents?.slice(0, MAX_SOURCES),
   });
 };
 
@@ -184,7 +186,7 @@ export const getTVTorrentsController = async (req: Request, res: Response) => {
     },
     season,
     episode,
-    torrents,
+    torrents: torrents?.slice(0, MAX_SOURCES),
   });
 };
 
