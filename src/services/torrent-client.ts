@@ -79,64 +79,61 @@ function getInfoHash(magnet: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
-export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
-  const hash = getInfoHash(magnet);
+const METADATA_TIMEOUT_MS = 60000;
 
-  // Check our map first
-  removeOtherTorrents(hash);
-
-  if (hash && activeTorrents.has(hash)) {
-    touch(hash);
-    const existing = activeTorrents.get(hash);
-    return getTorrentInfo(existing);
-  }
-
-  // Check if WebTorrent already has it (e.g., from a previous add that didn't complete)
-  if (hash) {
-    const existingInClient = client.get(hash);
-    if (existingInClient) {
-      console.log("[Torrent] Found existing torrent in client:", existingInClient.name);
-      activeTorrents.set(hash, existingInClient);
-      touch(hash);
-      return getTorrentInfo(existingInClient);
-    }
-  }
-
+function waitForMetadata(torrent: any): Promise<ActiveTorrent> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error("Timeout fetching torrent metadata (60s)"));
-    }, 60000);
-
-    console.log("[Torrent] Adding torrent, waiting for metadata...");
-
-    const torrent = client.add(magnet, {
-      announce: [
-        "wss://tracker.openwebtorrent.com",
-        "wss://tracker.btorrent.xyz",
-        "wss://tracker.webtorrent.dev",
-      ],
-      maxWebConns: 10,
-    });
-
-    torrent.on("ready", () => {
+    const onReady = () => {
       clearTimeout(timeout);
-      activeTorrents.set(torrent.infoHash.toLowerCase(), torrent);
-      touch(torrent.infoHash.toLowerCase());
-
+      const hash = torrent.infoHash.toLowerCase();
+      activeTorrents.set(hash, torrent);
+      touch(hash);
       torrent.files.forEach((file: any) => file.deselect());
-
       console.log(
         `[Torrent] Metadata received: ${torrent.name} (${torrent.files.length} files)`
       );
       resolve(getTorrentInfo(torrent));
-    });
+    };
 
-    torrent.on("error", (err: Error) => {
+    const timeout = setTimeout(() => {
+      torrent.removeListener("ready", onReady);
+      // A leftover metadata-less torrent would make the next attempt return an empty file list
+      removeTorrent(torrent.infoHash);
+      reject(new Error("No peers responded for this source. Try another one."));
+    }, METADATA_TIMEOUT_MS);
+
+    if (torrent.ready) return onReady();
+    torrent.once("ready", onReady);
+    torrent.once("error", (err: Error) => {
       clearTimeout(timeout);
       console.error(`[Torrent] Error: ${err.message}`);
       reject(err);
     });
   });
+}
+
+export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
+  const hash = getInfoHash(magnet);
+  removeOtherTorrents(hash);
+
+  if (hash) {
+    const existing = activeTorrents.get(hash) ?? client.get(hash);
+    if (existing) {
+      touch(hash);
+      return waitForMetadata(existing);
+    }
+  }
+
+  console.log("[Torrent] Adding torrent, waiting for metadata...");
+  const torrent = client.add(magnet, {
+    announce: [
+      "wss://tracker.openwebtorrent.com",
+      "wss://tracker.btorrent.xyz",
+      "wss://tracker.webtorrent.dev",
+    ],
+    maxWebConns: 10,
+  });
+  return waitForMetadata(torrent);
 }
 
 function getTorrentInfo(torrent: any): ActiveTorrent {
