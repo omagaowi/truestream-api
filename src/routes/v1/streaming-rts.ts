@@ -16,6 +16,7 @@ import {
   streamFileController,
   removeTorrentController,
   getStatsController,
+  rangeProgressController,
 } from "../../controllers/streaming/stream-cts";
 
 const streamingRouter = express.Router();
@@ -80,6 +81,12 @@ streamingRouter.get(
 streamingRouter.post(
   "/stream/:infoHash/select/:fileIndex",
   selectFileController as express.RequestHandler
+);
+
+// How much of a byte range of a file has downloaded
+streamingRouter.get(
+  "/stream/:infoHash/range/:fileIndex",
+  rangeProgressController as express.RequestHandler
 );
 
 // Stream a file

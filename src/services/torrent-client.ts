@@ -29,6 +29,8 @@ const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 // Render free has 512 MB RAM; unthrottled downloads buffer faster than they hit disk and get the process OOM-killed
 const DOWNLOAD_LIMIT_BYTES = Number(process.env.DOWNLOAD_LIMIT_MBPS ?? 3) * 1024 * 1024;
 const PREBUFFER_BYTES = 20 * 1024 * 1024;
+// MKV and some MP4 files keep their seek index at the end of the file
+const TAIL_BYTES = 4 * 1024 * 1024;
 
 const client = new WebTorrent({
   maxConns: Number(process.env.MAX_CONNS ?? 12),
@@ -166,7 +168,16 @@ export function getTorrentStatus(infoHash: string): ActiveTorrent | null {
   return getTorrentInfo(torrent);
 }
 
-export function selectFile(infoHash: string, fileIndex: number): boolean {
+function pieceRange(torrent: any, file: any, start: number, length: number) {
+  const from = Math.max(0, Math.min(start, file.length - 1));
+  const to = Math.max(from, Math.min(from + length, file.length) - 1);
+  return {
+    first: Math.floor((file.offset + from) / torrent.pieceLength),
+    last: Math.floor((file.offset + to) / torrent.pieceLength),
+  };
+}
+
+export function selectFile(infoHash: string, fileIndex: number, offset = 0): boolean {
   const torrent = activeTorrents.get(infoHash.toLowerCase());
   if (!torrent) return false;
 
@@ -174,18 +185,38 @@ export function selectFile(infoHash: string, fileIndex: number): boolean {
   if (!file) return false;
 
   torrent.files.forEach((f: any) => f.deselect());
-  // Only fetch the start of the file; playback range requests drive the rest
-  const prebufferPieces = Math.ceil(PREBUFFER_BYTES / torrent.pieceLength);
-  torrent.select(
-    file._startPiece,
-    Math.min(file._startPiece + prebufferPieces, file._endPiece),
-    1
-  );
+  // Only fetch what playback needs first; the player's range requests drive the rest
+  const regions = [
+    { start: 0, length: PREBUFFER_BYTES, priority: 1 },
+    { start: file.length - TAIL_BYTES, length: TAIL_BYTES, priority: 1 },
+  ];
+  if (offset > 0) regions.push({ start: offset, length: PREBUFFER_BYTES, priority: 2 });
+  for (const region of regions) {
+    const { first, last } = pieceRange(torrent, file, region.start, region.length);
+    torrent.select(first, last, region.priority);
+  }
 
   console.log(
     `[Torrent] Selected file: ${file.name} (${formatSize(file.length)})`
   );
   return true;
+}
+
+export function getRangeProgress(
+  infoHash: string,
+  fileIndex: number,
+  offset: number,
+  length: number
+): { readyPieces: number; totalPieces: number } | null {
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  const file = torrent?.files[fileIndex];
+  if (!torrent || !file) return null;
+  touch(infoHash.toLowerCase());
+
+  const { first, last } = pieceRange(torrent, file, offset, length);
+  let readyPieces = 0;
+  for (let i = first; i <= last; i++) if (torrent.bitfield.get(i)) readyPieces++;
+  return { readyPieces, totalPieces: last - first + 1 };
 }
 
 export function streamFile(

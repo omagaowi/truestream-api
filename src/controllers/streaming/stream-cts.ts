@@ -7,6 +7,7 @@ import {
   streamFile,
   removeTorrent,
   getStats,
+  getRangeProgress,
 } from "../../services/torrent-client";
 
 function formatSize(bytes: number): string {
@@ -70,7 +71,8 @@ export const getTorrentStatusController = (req: Request, res: Response) => {
 
 export const selectFileController = (req: Request, res: Response) => {
   const { infoHash, fileIndex } = req.params;
-  const success = selectFile(infoHash, parseInt(fileIndex));
+  const offset = Math.max(0, parseInt(req.query.offset as string, 10) || 0);
+  const success = selectFile(infoHash, parseInt(fileIndex), offset);
 
   if (!success) {
     return res.status(404).json({ error: "Torrent or file not found" });
@@ -85,6 +87,17 @@ export const selectFileController = (req: Request, res: Response) => {
     message: `Selected: ${file?.name}`,
     streamUrl: `${baseUrl}/api/v1/streaming/stream/${infoHash}/file/${fileIndex}`,
   });
+};
+
+export const rangeProgressController = (req: Request, res: Response) => {
+  const { infoHash, fileIndex } = req.params;
+  const offset = Math.max(0, parseInt(req.query.offset as string, 10) || 0);
+  const length = Math.max(1, parseInt(req.query.length as string, 10) || 0);
+  const progress = getRangeProgress(infoHash, parseInt(fileIndex), offset, length);
+  if (!progress) {
+    return res.status(404).json({ error: "Torrent or file not found" });
+  }
+  return res.json(progress);
 };
 
 export const streamFileController = (req: Request, res: Response) => {
