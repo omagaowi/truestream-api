@@ -1,5 +1,4 @@
 import axios from "axios";
-import * as cheerio from "cheerio";
 import { TorrentResult, TorrentSearchOptions } from "../types/streaming";
 
 const TRACKERS = [
@@ -123,152 +122,6 @@ async function searchYTS(
   return [];
 }
 
-async function searchEZTV(imdbId: string): Promise<TorrentResult[]> {
-  const mirrors = [
-    "https://eztvx.to/api/get-torrents",
-    "https://eztv.re/api/get-torrents",
-  ];
-
-  for (const mirror of mirrors) {
-    try {
-      const id = imdbId.replace("tt", "");
-      const response = await axios.get(mirror, {
-        params: { imdb_id: id, limit: 50 },
-        timeout: 10000,
-      });
-
-      const torrents = response.data?.torrents || [];
-      if (torrents.length === 0) continue;
-
-      const results = torrents
-        .map((t: any) => ({
-          title: t.title,
-          magnet: t.magnet_url,
-          quality: t.title.match(/720p|1080p|2160p|4K/i)?.[0] || "Unknown",
-          size: t.size_bytes
-            ? `${(t.size_bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-            : "Unknown",
-          seeds: t.seeds || 0,
-          peers: t.peers || 0,
-          source: "EZTV",
-        }))
-        .sort((a: TorrentResult, b: TorrentResult) => b.seeds - a.seeds);
-
-      console.log(`[EZTV] Found ${results.length} results`);
-      return results;
-    } catch (error: any) {
-      console.log(`[EZTV] Mirror ${mirror} failed: ${error.message}`);
-      continue;
-    }
-  }
-  return [];
-}
-
-async function search1337x(query: string): Promise<TorrentResult[]> {
-  const mirrors = ["https://1337x.to", "https://1337x.st", "https://x1337x.ws"];
-
-  for (const mirror of mirrors) {
-    try {
-      const searchUrl = `${mirror}/search/${encodeURIComponent(query)}/1/`;
-      const response = await axios.get(searchUrl, {
-        timeout: 10000,
-        headers: { "User-Agent": USER_AGENT },
-      });
-
-      const $ = cheerio.load(response.data);
-      const results: TorrentResult[] = [];
-      const links: string[] = [];
-
-      $("td.name a:nth-child(2)").each((_, el) => {
-        links.push(mirror + $(el).attr("href"));
-      });
-
-      if (links.length === 0) continue;
-
-      for (const link of links.slice(0, 5)) {
-        try {
-          const detailRes = await axios.get(link, {
-            timeout: 10000,
-            headers: { "User-Agent": USER_AGENT },
-          });
-          const $detail = cheerio.load(detailRes.data);
-          const magnet = $detail('a[href^="magnet:"]').first().attr("href");
-          const title = $detail("h1").text().trim();
-          const seedsText = $detail(".seeds").text().trim();
-          const peersText = $detail(".leeches").text().trim();
-
-          if (magnet) {
-            results.push({
-              title,
-              magnet,
-              quality:
-                title.match(
-                  /720p|1080p|2160p|4K|HDRip|BRRip|WEB-DL|BluRay/i
-                )?.[0] || "Unknown",
-              size: "Unknown",
-              seeds: parseInt(seedsText) || 0,
-              peers: parseInt(peersText) || 0,
-              source: "1337x",
-            });
-          }
-        } catch {
-          continue;
-        }
-      }
-      console.log(`[1337x] Found ${results.length} results from ${mirror}`);
-      return results.sort((a, b) => b.seeds - a.seeds);
-    } catch (error: any) {
-      console.log(`[1337x] Mirror ${mirror} failed: ${error.message}`);
-      continue;
-    }
-  }
-  return [];
-}
-
-async function searchTGX(query: string): Promise<TorrentResult[]> {
-  try {
-    const searchUrl = `https://torrentgalaxy.to/torrents.php?search=${encodeURIComponent(query)}&sort=seeders&order=desc`;
-    const response = await axios.get(searchUrl, {
-      timeout: 10000,
-      headers: { "User-Agent": USER_AGENT },
-    });
-
-    const $ = cheerio.load(response.data);
-    const results: TorrentResult[] = [];
-
-    $("div.tgxtablerow").each((_, row) => {
-      const $row = $(row);
-      const magnet = $row.find('a[href^="magnet:"]').attr("href");
-      const title = $row.find("a.txlight").first().text().trim();
-      const seeds =
-        parseInt($row.find('span[title="Seeders"] font').text()) || 0;
-      const peers =
-        parseInt($row.find('span[title="Leechers"] font').text()) || 0;
-      const size = $row.find("span.badge-secondary").first().text().trim();
-
-      if (magnet && title) {
-        results.push({
-          title,
-          magnet,
-          quality:
-            title.match(/720p|1080p|2160p|4K|HDRip|BRRip|WEB-DL|BluRay/i)?.[0] ||
-            "Unknown",
-          size: size || "Unknown",
-          seeds,
-          peers,
-          source: "TGX",
-        });
-      }
-    });
-
-    console.log(`[TGX] Found ${results.length} results`);
-    return results.sort((a, b) => b.seeds - a.seeds).slice(0, 10);
-  } catch (error: any) {
-    console.log(`[TGX] Failed: ${error.message}`);
-    return [];
-  }
-}
-
 export async function searchTorrents(
   query: string,
   options: TorrentSearchOptions = {}
@@ -295,12 +148,6 @@ export async function searchTorrents(
     searches.push(searchYTS(query, imdbId));
   }
 
-  if (type === "tv" && imdbId) {
-    searches.push(searchEZTV(imdbId));
-  }
-
-  searches.push(search1337x(searchQuery));
-  searches.push(searchTGX(searchQuery));
 
   const results = await Promise.all(searches);
   const combined = results.flat();

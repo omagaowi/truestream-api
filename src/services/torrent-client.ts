@@ -25,9 +25,13 @@ export interface ActiveTorrent {
 }
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+// Render free has 512 MB RAM; unthrottled downloads buffer faster than they hit disk and get the process OOM-killed
+const DOWNLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
+const PREBUFFER_BYTES = 20 * 1024 * 1024;
 
 const client = new WebTorrent({
-  maxConns: 20,
+  maxConns: 12,
+  downloadLimit: DOWNLOAD_LIMIT_BYTES,
   dht: true,
   lsd: false,
   utp: false,
@@ -171,7 +175,13 @@ export function selectFile(infoHash: string, fileIndex: number): boolean {
   if (!file) return false;
 
   torrent.files.forEach((f: any) => f.deselect());
-  file.select();
+  // Only fetch the start of the file; playback range requests drive the rest
+  const prebufferPieces = Math.ceil(PREBUFFER_BYTES / torrent.pieceLength);
+  torrent.select(
+    file._startPiece,
+    Math.min(file._startPiece + prebufferPieces, file._endPiece),
+    1
+  );
 
   console.log(
     `[Torrent] Selected file: ${file.name} (${formatSize(file.length)})`
@@ -197,7 +207,6 @@ export function streamFile(
     return false;
   }
 
-  file.select();
 
   const hash = infoHash.toLowerCase();
   touch(hash);
