@@ -9,6 +9,7 @@ interface TorrentFile {
   path: string;
   size: number;
   sizeFormatted: string;
+  downloaded: number;
 }
 
 export interface ActiveTorrent {
@@ -23,13 +24,42 @@ export interface ActiveTorrent {
   selectedFile: number | null;
 }
 
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
 const client = new WebTorrent({
   maxConns: 20,
-  dht: false,
+  dht: true,
   lsd: false,
   utp: false,
+  // Tiny upload rate: keeps peers from choking us without spending bandwidth on seeding
+  uploadLimit: 16 * 1024,
 });
 const activeTorrents = new Map<string, any>();
+const lastAccess = new Map<string, number>();
+const openStreams = new Map<string, number>();
+
+function touch(hash: string) {
+  lastAccess.set(hash, Date.now());
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const hash of activeTorrents.keys()) {
+    if ((openStreams.get(hash) ?? 0) > 0) continue;
+    if (now - (lastAccess.get(hash) ?? 0) > IDLE_TIMEOUT_MS) {
+      console.log(`[Torrent] Removing idle torrent: ${hash}`);
+      removeTorrent(hash);
+    }
+  }
+}, 60 * 1000);
+
+// Single-user app: drop everything else so the new stream gets all connections and memory
+function removeOtherTorrents(keepHash: string | null) {
+  for (const torrent of client.torrents.slice()) {
+    const hash = torrent.infoHash?.toLowerCase();
+    if (hash && hash !== keepHash) removeTorrent(hash);
+  }
+}
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024)
@@ -49,7 +79,10 @@ export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
   const hash = getInfoHash(magnet);
 
   // Check our map first
+  removeOtherTorrents(hash);
+
   if (hash && activeTorrents.has(hash)) {
+    touch(hash);
     const existing = activeTorrents.get(hash);
     return getTorrentInfo(existing);
   }
@@ -60,6 +93,7 @@ export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
     if (existingInClient) {
       console.log("[Torrent] Found existing torrent in client:", existingInClient.name);
       activeTorrents.set(hash, existingInClient);
+      touch(hash);
       return getTorrentInfo(existingInClient);
     }
   }
@@ -83,6 +117,7 @@ export async function addTorrent(magnet: string): Promise<ActiveTorrent> {
     torrent.on("ready", () => {
       clearTimeout(timeout);
       activeTorrents.set(torrent.infoHash.toLowerCase(), torrent);
+      touch(torrent.infoHash.toLowerCase());
 
       torrent.files.forEach((file: any) => file.deselect());
 
@@ -111,6 +146,7 @@ function getTorrentInfo(torrent: any): ActiveTorrent {
       path: file.path,
       size: file.length,
       sizeFormatted: formatSize(file.length),
+      downloaded: file.downloaded,
     })),
     progress: Math.round(torrent.progress * 100),
     downloadSpeed: Math.round(torrent.downloadSpeed / 1024),
@@ -123,6 +159,7 @@ function getTorrentInfo(torrent: any): ActiveTorrent {
 export function getTorrentStatus(infoHash: string): ActiveTorrent | null {
   const torrent = activeTorrents.get(infoHash.toLowerCase());
   if (!torrent) return null;
+  touch(infoHash.toLowerCase());
   return getTorrentInfo(torrent);
 }
 
@@ -161,6 +198,10 @@ export function streamFile(
   }
 
   file.select();
+
+  const hash = infoHash.toLowerCase();
+  touch(hash);
+  openStreams.set(hash, (openStreams.get(hash) ?? 0) + 1);
 
   const fileSize = file.length;
   const mimeType = getMimeType(file.name);
@@ -203,6 +244,8 @@ export function streamFile(
 
   res.on("close", () => {
     stream.destroy();
+    openStreams.set(hash, Math.max((openStreams.get(hash) ?? 1) - 1, 0));
+    touch(hash);
   });
 
   stream.pipe(res);
@@ -211,10 +254,13 @@ export function streamFile(
 }
 
 export function removeTorrent(infoHash: string): boolean {
-  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  const torrent =
+    activeTorrents.get(infoHash.toLowerCase()) ?? client.get(infoHash.toLowerCase());
   if (torrent) {
     torrent.destroy();
     activeTorrents.delete(infoHash.toLowerCase());
+    lastAccess.delete(infoHash.toLowerCase());
+    openStreams.delete(infoHash.toLowerCase());
     console.log(`[Torrent] Removed: ${infoHash}`);
     return true;
   }

@@ -43,9 +43,9 @@ async function searchTorrentio(
     const results: TorrentResult[] = streams
       .map((s: any) => {
         const titleParts = (s.title || "").split("\n");
-        const title = s.name || titleParts[0] || "Unknown";
+        const title = titleParts[0] || s.name || "Unknown";
         const quality =
-          title.match(/720p|1080p|2160p|4K|HDRip|WEB-DL|BluRay|BRRip/i)?.[0] ||
+          `${s.name || ""} ${title}`.match(/720p|1080p|2160p|4K|HDRip|WEB-DL|BluRay|BRRip/i)?.[0] ||
           "Unknown";
 
         const seedMatch = (s.title || "").match(/👤\s*(\d+)/);
@@ -59,13 +59,13 @@ async function searchTorrentio(
           : "";
 
         return {
-          title: s.name || title,
+          title,
           magnet,
           quality,
           size,
           seeds,
           peers: 0,
-          source: s.name?.split(" ")[0] || "Torrentio",
+          source: s.name?.split(/\s/)[0] || "Torrentio",
         };
       })
       .filter((r: TorrentResult) => r.magnet);
