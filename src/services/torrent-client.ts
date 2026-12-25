@@ -30,7 +30,7 @@ const DOWNLOAD_LIMIT_BYTES = Number(process.env.DOWNLOAD_LIMIT_MBPS ?? 3) * 1024
 const PREBUFFER_BYTES = 20 * 1024 * 1024;
 
 const client = new WebTorrent({
-  maxConns: 12,
+  maxConns: Number(process.env.MAX_CONNS ?? 12),
   downloadLimit: DOWNLOAD_LIMIT_BYTES,
   dht: true,
   lsd: false,

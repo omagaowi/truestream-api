@@ -122,9 +122,27 @@ async function searchYTS(
   return [];
 }
 
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const searchCache = new Map<string, { expires: number; results: TorrentResult[] }>();
+
 export async function searchTorrents(
   query: string,
   options: TorrentSearchOptions = {}
+): Promise<TorrentResult[]> {
+  const key = JSON.stringify({ query, ...options });
+  const cached = searchCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.results;
+
+  const results = await runSearch(query, options);
+  if (results.length > 0) {
+    searchCache.set(key, { expires: Date.now() + SEARCH_CACHE_TTL_MS, results });
+  }
+  return results;
+}
+
+async function runSearch(
+  query: string,
+  options: TorrentSearchOptions
 ): Promise<TorrentResult[]> {
   const { imdbId, type, season, episode } = options;
 
