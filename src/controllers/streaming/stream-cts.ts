@@ -10,6 +10,7 @@ import {
   getRangeProgress,
   probeAudio,
 } from "../../services/torrent-client";
+import { probeDuration, streamConverted } from "../../services/transcode";
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024)
@@ -97,6 +98,21 @@ export const audioInfoController = async (req: Request, res: Response) => {
   if (error) return res.status(504).json({ error: error.message });
   if (!data) return res.status(404).json({ error: "Torrent or file not found" });
   return res.json(data);
+};
+
+export const durationController = async (req: Request, res: Response) => {
+  const { infoHash, fileIndex } = req.params;
+  if (!getTorrentStatus(infoHash)) return res.status(404).json({ error: "Torrent not found" });
+  const { data, error } = await tryCatch(probeDuration(infoHash, parseInt(fileIndex)));
+  if (error) return res.status(504).json({ error: error.message });
+  return res.json({ duration: data });
+};
+
+export const convertedStreamController = (req: Request, res: Response) => {
+  const { infoHash, fileIndex } = req.params;
+  if (!getTorrentStatus(infoHash)) return res.status(404).json({ error: "Torrent not found" });
+  const start = Math.max(0, parseFloat(req.query.start as string) || 0);
+  streamConverted(infoHash, parseInt(fileIndex), start, res);
 };
 
 export const rangeProgressController = (req: Request, res: Response) => {

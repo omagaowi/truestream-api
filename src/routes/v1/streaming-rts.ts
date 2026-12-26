@@ -18,6 +18,8 @@ import {
   getStatsController,
   rangeProgressController,
   audioInfoController,
+  durationController,
+  convertedStreamController,
 } from "../../controllers/streaming/stream-cts";
 
 const streamingRouter = express.Router();
@@ -82,6 +84,18 @@ streamingRouter.get(
 streamingRouter.post(
   "/stream/:infoHash/select/:fileIndex",
   selectFileController as express.RequestHandler
+);
+
+// Length of a file in seconds (for converted streams, which don't report it themselves)
+streamingRouter.get(
+  "/stream/:infoHash/duration/:fileIndex",
+  durationController as express.RequestHandler
+);
+
+// The file with audio converted to AAC stereo; ?start=<seconds> to seek
+streamingRouter.get(
+  "/stream/:infoHash/converted/:fileIndex",
+  convertedStreamController as express.RequestHandler
 );
 
 // Audio codecs in a file, and whether phones can usually play them
