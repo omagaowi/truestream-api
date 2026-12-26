@@ -17,6 +17,7 @@ import {
   removeTorrentController,
   getStatsController,
   rangeProgressController,
+  audioInfoController,
 } from "../../controllers/streaming/stream-cts";
 
 const streamingRouter = express.Router();
@@ -81,6 +82,12 @@ streamingRouter.get(
 streamingRouter.post(
   "/stream/:infoHash/select/:fileIndex",
   selectFileController as express.RequestHandler
+);
+
+// Audio codecs in a file, and whether phones can usually play them
+streamingRouter.get(
+  "/stream/:infoHash/audio/:fileIndex",
+  audioInfoController as express.RequestHandler
 );
 
 // How much of a byte range of a file has downloaded

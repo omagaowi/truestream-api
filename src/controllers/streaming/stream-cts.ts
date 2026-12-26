@@ -8,6 +8,7 @@ import {
   removeTorrent,
   getStats,
   getRangeProgress,
+  probeAudio,
 } from "../../services/torrent-client";
 
 function formatSize(bytes: number): string {
@@ -88,6 +89,14 @@ export const selectFileController = (req: Request, res: Response) => {
     message: `Selected: ${file?.name}`,
     streamUrl: `${baseUrl}/api/v1/streaming/stream/${infoHash}/file/${fileIndex}`,
   });
+};
+
+export const audioInfoController = async (req: Request, res: Response) => {
+  const { infoHash, fileIndex } = req.params;
+  const { data, error } = await tryCatch(probeAudio(infoHash, parseInt(fileIndex)));
+  if (error) return res.status(504).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: "Torrent or file not found" });
+  return res.json(data);
 };
 
 export const rangeProgressController = (req: Request, res: Response) => {

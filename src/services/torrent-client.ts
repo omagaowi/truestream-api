@@ -225,6 +225,110 @@ export function selectFile(
   return true;
 }
 
+const PROBE_HEAD_BYTES = 2 * 1024 * 1024;
+const PROBE_TIMEOUT_MS = 30000;
+
+// Codec markers as they appear in MKV CodecIDs and MP4 sample-entry boxes
+const AUDIO_MARKERS: { marker: string; codec: string; label: string }[] = [
+  { marker: "A_EAC3", codec: "eac3", label: "Dolby Digital Plus" },
+  { marker: "ec-3", codec: "eac3", label: "Dolby Digital Plus" },
+  { marker: "A_AC3", codec: "ac3", label: "Dolby Digital" },
+  { marker: "ac-3", codec: "ac3", label: "Dolby Digital" },
+  { marker: "A_DTS", codec: "dts", label: "DTS" },
+  { marker: "dtsc", codec: "dts", label: "DTS" },
+  { marker: "dtsh", codec: "dts", label: "DTS" },
+  { marker: "A_TRUEHD", codec: "truehd", label: "Dolby TrueHD" },
+  { marker: "A_AAC", codec: "aac", label: "AAC" },
+  { marker: "mp4a", codec: "aac", label: "AAC" },
+  { marker: "A_OPUS", codec: "opus", label: "Opus" },
+  { marker: "A_MPEG/L3", codec: "mp3", label: "MP3" },
+  { marker: "A_VORBIS", codec: "vorbis", label: "Vorbis" },
+  { marker: "A_FLAC", codec: "flac", label: "FLAC" },
+];
+
+// Phones commonly lack app-accessible decoders for these, so they play without sound
+const UNSUPPORTED_AUDIO = new Set(["eac3", "ac3", "dts", "truehd"]);
+
+export interface AudioInfo {
+  codecs: string[];
+  labels: string[];
+  supported: boolean;
+}
+
+const audioCache = new Map<string, AudioInfo>();
+
+function readBytes(file: any, start: number, end: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const stream = file.createReadStream({ start, end });
+    const timer = setTimeout(() => {
+      stream.destroy();
+      reject(new Error("Timed out reading file header"));
+    }, PROBE_TIMEOUT_MS);
+    stream.on("data", (c: Buffer) => chunks.push(c));
+    stream.on("end", () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(chunks));
+    });
+    stream.on("error", (err: Error) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+const MAX_MOOV_BYTES = 40 * 1024 * 1024;
+
+// The MP4 index (moov) holds the audio description; it can sit at the start or end and run
+// past a few MB on long films, so walk the top-level boxes to find and read all of it
+async function readMp4Moov(file: any): Promise<Buffer | null> {
+  let offset = 0;
+  for (let i = 0; i < 16 && offset + 8 <= file.length; i++) {
+    const header = await readBytes(file, offset, Math.min(offset + 16, file.length) - 1);
+    let size = header.readUInt32BE(0);
+    const type = header.toString("latin1", 4, 8);
+    if (size === 1) size = Number(header.readBigUInt64BE(8));
+    else if (size === 0) size = file.length - offset;
+    if (size < 8) return null;
+    if (type === "moov") {
+      if (size > MAX_MOOV_BYTES) return null;
+      return readBytes(file, offset, offset + size - 1);
+    }
+    offset += size;
+  }
+  return null;
+}
+
+// Reads the file's header (or an MP4's index) to find the audio codec
+export async function probeAudio(infoHash: string, fileIndex: number): Promise<AudioInfo | null> {
+  const key = `${infoHash.toLowerCase()}:${fileIndex}`;
+  const cached = audioCache.get(key);
+  if (cached) return cached;
+
+  const torrent = activeTorrents.get(infoHash.toLowerCase());
+  const file = torrent?.files[fileIndex];
+  if (!torrent || !file) return null;
+  touch(infoHash.toLowerCase());
+
+  const head = await readBytes(file, 0, Math.min(PROBE_HEAD_BYTES, file.length) - 1);
+  let text = head.toString("latin1");
+  const isMkv = head.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+  if (!isMkv) {
+    const moov = await readMp4Moov(file);
+    if (moov) text = moov.toString("latin1");
+  }
+
+  const found = AUDIO_MARKERS.filter((m) => text.includes(m.marker));
+  const codecs = [...new Set(found.map((m) => m.codec))];
+  const labels = [...new Set(found.map((m) => m.label))];
+  // Supported if at least one track can play; unknown containers are given the benefit of the doubt
+  const supported = codecs.length === 0 || codecs.some((c) => !UNSUPPORTED_AUDIO.has(c));
+  const info = { codecs, labels, supported };
+  audioCache.set(key, info);
+  console.log(`[Probe] ${file.name}: audio ${labels.join(", ") || "unknown"}${supported ? "" : " (unsupported)"}`);
+  return info;
+}
+
 export function getRangeProgress(
   infoHash: string,
   fileIndex: number,
