@@ -18,6 +18,7 @@ import {
   getStatsController,
   rangeProgressController,
   audioInfoController,
+  knownAudioController,
   durationController,
   convertedStreamController,
 } from "../../controllers/streaming/stream-cts";
@@ -85,6 +86,9 @@ streamingRouter.post(
   "/stream/:infoHash/select/:fileIndex",
   selectFileController as express.RequestHandler
 );
+
+// Audio results already probed, keyed by info hash (for labelling sources)
+streamingRouter.get("/audio-known", knownAudioController as express.RequestHandler);
 
 // Length of a file in seconds (for converted streams, which don't report it themselves)
 streamingRouter.get(

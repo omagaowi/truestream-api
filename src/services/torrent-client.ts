@@ -329,6 +329,17 @@ export async function probeAudio(infoHash: string, fileIndex: number): Promise<A
   return info;
 }
 
+// Audio results already probed, per torrent (files in one torrent nearly always share a codec)
+export function getKnownAudio(): Record<string, AudioInfo> {
+  const known: Record<string, AudioInfo> = {};
+  for (const [key, info] of audioCache) {
+    const hash = key.split(":")[0];
+    // If any file in a torrent is unsupported, report that
+    if (!known[hash] || !info.supported) known[hash] = info;
+  }
+  return known;
+}
+
 export function getRangeProgress(
   infoHash: string,
   fileIndex: number,

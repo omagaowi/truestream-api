@@ -9,6 +9,7 @@ import {
   getStats,
   getRangeProgress,
   probeAudio,
+  getKnownAudio,
 } from "../../services/torrent-client";
 import { probeDuration, streamConverted } from "../../services/transcode";
 
@@ -90,6 +91,10 @@ export const selectFileController = (req: Request, res: Response) => {
     message: `Selected: ${file?.name}`,
     streamUrl: `${baseUrl}/api/v1/streaming/stream/${infoHash}/file/${fileIndex}`,
   });
+};
+
+export const knownAudioController = (_req: Request, res: Response) => {
+  return res.json(getKnownAudio());
 };
 
 export const audioInfoController = async (req: Request, res: Response) => {
