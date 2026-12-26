@@ -1,5 +1,6 @@
 import { spawn } from "child_process";
 import { Response } from "express";
+import { getTorrentStatus } from "./torrent-client";
 
 // ffmpeg and ffprobe read the original file back through this server's own stream endpoint,
 // which handles torrent piece fetching and byte-range seeking
@@ -52,6 +53,7 @@ export function streamConverted(
   const args = [
     "-hide_banner",
     "-loglevel", "error",
+    "-progress", "pipe:2",
     ...(startSeconds > 0 ? ["-ss", String(startSeconds)] : []),
     "-i", localFileUrl(infoHash, fileIndex),
     "-map", "0:v:0",
@@ -67,21 +69,111 @@ export function streamConverted(
     "pipe:1",
   ];
   const proc = spawn("ffmpeg", args);
-  console.log(`[Convert] ${infoHash}/${fileIndex} from ${startSeconds}s`);
+  const tag = `[Convert] ${infoHash.slice(0, 8)}/${fileIndex}`;
+  const startedAt = Date.now();
+  console.log(`${tag} start from ${startSeconds}s`);
 
   res.writeHead(200, {
     "Content-Type": "video/x-matroska",
     "Cache-Control": "no-store",
   });
+
+  // Throughput tracking: bytes sent, ffmpeg's position/speed, and stalls (no output for 3 s+)
+  let totalBytes = 0;
+  let windowBytes = 0;
+  let firstByteMs = 0;
+  let lastDataAt = Date.now();
+  let stallStart = 0;
+  let stallCount = 0;
+  let stallMs = 0;
+  let outTime = 0;
+  let speed = "?";
+
+  proc.stdout.on("data", (chunk: Buffer) => {
+    const now = Date.now();
+    if (!firstByteMs) {
+      firstByteMs = now - startedAt;
+      console.log(`${tag} first byte after ${firstByteMs} ms`);
+    }
+    if (stallStart) {
+      const d = now - stallStart;
+      stallMs += d;
+      console.log(`${tag} stall ended after ${(d / 1000).toFixed(1)}s`);
+      stallStart = 0;
+    }
+    lastDataAt = now;
+    totalBytes += chunk.length;
+    windowBytes += chunk.length;
+  });
   proc.stdout.pipe(res);
-  proc.stderr.on("data", (d) => console.error(`[Convert] ffmpeg: ${String(d).trim()}`));
+
+  let errBuf = "";
+  proc.stderr.on("data", (d) => {
+    errBuf += String(d);
+    const lines = errBuf.split("\n");
+    errBuf = lines.pop() || "";
+    for (const line of lines) {
+      const m = line.match(/^(\w+)=(.*)$/);
+      if (m) {
+        if (m[1] === "out_time_us") outTime = parseInt(m[2], 10) / 1e6 || outTime;
+        else if (m[1] === "speed") speed = m[2].trim();
+      } else if (line.trim()) {
+        console.error(`${tag} ffmpeg: ${line.trim()}`);
+      }
+    }
+  });
+
+  const stallTimer = setInterval(() => {
+    if (!stallStart && firstByteMs && Date.now() - lastDataAt > 3000) {
+      stallStart = lastDataAt;
+      stallCount++;
+      const t = getTorrentStatus(infoHash);
+      console.log(
+        `${tag} STALL at ${(startSeconds + outTime).toFixed(0)}s | torrent ${t?.downloadSpeed ?? "?"} KB/s, ${t?.peers ?? "?"} peers`
+      );
+    }
+  }, 1000);
+
+  const statsTimer = setInterval(() => {
+    const t = getTorrentStatus(infoHash);
+    const elapsed = (Date.now() - startedAt) / 1000;
+    console.log(
+      `${tag} out ${(windowBytes / 10 / 1024).toFixed(0)} KB/s | pos ${(startSeconds + outTime).toFixed(0)}s | ffmpeg ${speed} | ` +
+        `ahead of realtime ${(outTime - elapsed).toFixed(0)}s | torrent ${t?.downloadSpeed ?? "?"} KB/s, ${t?.peers ?? "?"} peers`
+    );
+    windowBytes = 0;
+  }, 10000);
+
+  const finish = (reason: string) => {
+    clearInterval(stallTimer);
+    clearInterval(statsTimer);
+    if (stallStart) stallMs += Date.now() - stallStart;
+    const secs = (Date.now() - startedAt) / 1000;
+    console.log(
+      `${tag} end (${reason}) after ${secs.toFixed(0)}s | ${(totalBytes / 1048576).toFixed(1)} MB, ` +
+        `avg ${(totalBytes / secs / 1024).toFixed(0)} KB/s | ${stallCount} stalls, ${(stallMs / 1000).toFixed(0)}s stalled`
+    );
+  };
+
   proc.on("error", (err) => {
-    console.error(`[Convert] failed to start ffmpeg: ${err.message}`);
+    console.error(`${tag} failed to start ffmpeg: ${err.message}`);
     res.end();
+  });
+
+  let ended = false;
+  proc.on("close", (code) => {
+    if (!ended) {
+      ended = true;
+      finish(`ffmpeg exit ${code}`);
+    }
   });
 
   // Stop converting as soon as the player disconnects (seek, close, episode change)
   res.on("close", () => {
+    if (!ended) {
+      ended = true;
+      finish("player disconnected");
+    }
     if (proc.exitCode === null) proc.kill("SIGKILL");
   });
 }
