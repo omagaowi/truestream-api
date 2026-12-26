@@ -44,6 +44,7 @@ const client = new WebTorrent({
 const activeTorrents = new Map<string, any>();
 const lastAccess = new Map<string, number>();
 const openStreams = new Map<string, number>();
+const lastStreamedAt = new Map<string, number>();
 
 function touch(hash: string) {
   lastAccess.set(hash, Date.now());
@@ -60,11 +61,20 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
-// Single-user app: drop everything else so the new stream gets all connections and memory
+// A torrent streamed this recently is treated as still playing (players pause between range requests)
+const RECENTLY_STREAMED_MS = 2 * 60 * 1000;
+
+function isPlaying(hash: string) {
+  if ((openStreams.get(hash) ?? 0) > 0) return true;
+  return lastStreamedAt.has(hash) && Date.now() - (lastStreamedAt.get(hash) ?? 0) < RECENTLY_STREAMED_MS;
+}
+
+// Single-user app: drop everything else so the new stream gets the connections and memory,
+// but keep whatever is playing so the next episode can be prepared alongside it
 function removeOtherTorrents(keepHash: string | null) {
   for (const torrent of client.torrents.slice()) {
     const hash = torrent.infoHash?.toLowerCase();
-    if (hash && hash !== keepHash) removeTorrent(hash);
+    if (hash && hash !== keepHash && !isPlaying(hash)) removeTorrent(hash);
   }
 }
 
@@ -247,6 +257,7 @@ export function streamFile(
   const hash = infoHash.toLowerCase();
   touch(hash);
   openStreams.set(hash, (openStreams.get(hash) ?? 0) + 1);
+  lastStreamedAt.set(hash, Date.now());
 
   const fileSize = file.length;
   const mimeType = getMimeType(file.name);
@@ -298,6 +309,7 @@ export function streamFile(
   res.on("close", () => {
     stream.destroy();
     openStreams.set(hash, Math.max((openStreams.get(hash) ?? 1) - 1, 0));
+    lastStreamedAt.set(hash, Date.now());
     touch(hash);
   });
 
@@ -314,6 +326,7 @@ export function removeTorrent(infoHash: string): boolean {
     activeTorrents.delete(infoHash.toLowerCase());
     lastAccess.delete(infoHash.toLowerCase());
     openStreams.delete(infoHash.toLowerCase());
+    lastStreamedAt.delete(infoHash.toLowerCase());
     console.log(`[Torrent] Removed: ${infoHash}`);
     return true;
   }
