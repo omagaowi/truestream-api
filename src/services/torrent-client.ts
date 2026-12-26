@@ -193,7 +193,12 @@ function pieceRange(torrent: any, file: any, start: number, length: number) {
   };
 }
 
-export function selectFile(infoHash: string, fileIndex: number, offset = 0): boolean {
+export function selectFile(
+  infoHash: string,
+  fileIndex: number,
+  offset = 0,
+  wholeFile = false
+): boolean {
   const torrent = activeTorrents.get(infoHash.toLowerCase());
   if (!torrent) return false;
 
@@ -207,6 +212,8 @@ export function selectFile(infoHash: string, fileIndex: number, offset = 0): boo
     { start: file.length - TAIL_BYTES, length: TAIL_BYTES, priority: 1 },
   ];
   if (offset > 0) regions.push({ start: offset, length: PREBUFFER_BYTES, priority: 2 });
+  // Downloads fetch the whole file ahead of the phone, at lower priority than playback
+  if (wholeFile) regions.push({ start: 0, length: file.length, priority: 0 });
   for (const region of regions) {
     const { first, last } = pieceRange(torrent, file, region.start, region.length);
     torrent.select(first, last, region.priority);

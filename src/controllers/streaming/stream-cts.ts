@@ -72,7 +72,8 @@ export const getTorrentStatusController = (req: Request, res: Response) => {
 export const selectFileController = (req: Request, res: Response) => {
   const { infoHash, fileIndex } = req.params;
   const offset = Math.max(0, parseInt(req.query.offset as string, 10) || 0);
-  const success = selectFile(infoHash, parseInt(fileIndex), offset);
+  const wholeFile = req.query.download === "1";
+  const success = selectFile(infoHash, parseInt(fileIndex), offset, wholeFile);
 
   if (!success) {
     return res.status(404).json({ error: "Torrent or file not found" });
