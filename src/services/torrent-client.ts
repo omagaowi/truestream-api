@@ -91,7 +91,7 @@ function waitForMetadata(torrent: any): Promise<ActiveTorrent> {
       const hash = torrent.infoHash.toLowerCase();
       activeTorrents.set(hash, torrent);
       touch(hash);
-      torrent.files.forEach((file: any) => file.deselect());
+      deselectAll(torrent);
       console.log(
         `[Torrent] Metadata received: ${torrent.name} (${torrent.files.length} files)`
       );
@@ -168,6 +168,12 @@ export function getTorrentStatus(infoHash: string): ActiveTorrent | null {
   return getTorrentInfo(torrent);
 }
 
+// WebTorrent selects the whole torrent when metadata arrives; per-file deselect() doesn't undo that
+function deselectAll(torrent: any) {
+  torrent.deselect(0, torrent.pieces.length - 1, false);
+  torrent.files.forEach((f: any) => f.deselect());
+}
+
 function pieceRange(torrent: any, file: any, start: number, length: number) {
   const from = Math.max(0, Math.min(start, file.length - 1));
   const to = Math.max(from, Math.min(from + length, file.length) - 1);
@@ -184,7 +190,7 @@ export function selectFile(infoHash: string, fileIndex: number, offset = 0): boo
   const file = torrent.files[fileIndex];
   if (!file) return false;
 
-  torrent.files.forEach((f: any) => f.deselect());
+  deselectAll(torrent);
   // Only fetch what playback needs first; the player's range requests drive the rest
   const regions = [
     { start: 0, length: PREBUFFER_BYTES, priority: 1 },
@@ -250,9 +256,17 @@ export function streamFile(
   let stream: any;
 
   if (range) {
-    const parts = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const [rawStart, rawEnd] = range.replace(/bytes=/, "").split(",")[0].split("-");
+    // "bytes=-N" asks for the last N bytes
+    const start = rawStart
+      ? parseInt(rawStart, 10)
+      : Math.max(fileSize - parseInt(rawEnd, 10), 0);
+    const end = rawStart && rawEnd ? Math.min(parseInt(rawEnd, 10), fileSize - 1) : fileSize - 1;
+    if (isNaN(start) || isNaN(end) || start > end || start >= fileSize) {
+      res.writeHead(416, { "Content-Range": `bytes */${fileSize}` });
+      res.end();
+      return true;
+    }
     const chunkSize = end - start + 1;
 
     res.writeHead(206, {
